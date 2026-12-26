@@ -186,6 +186,7 @@ def configure(sub):
     p = sub.add_parser("gate", help="check paired benchmark files")
     p.add_argument("runs", nargs=2, type=Path)
     p.add_argument("--max-extra-ms", type=float, required=True)
+    p.add_argument("--include-queue", action="store_true", help="start timing at burst arrival")
 
 
 def read_run(path):
@@ -219,8 +220,10 @@ def execute(args):
         raise ValueError("compare runs with the same concurrency and warmup")
 
     def scores(run):
-        return {r["id"]: r["ttft_ms"] if r["status"] == "ok" else None for r in run["rows"]}
+        return {r["id"]: (r["ttft_ms"] + (r["queue_ms"] if args.include_queue else 0)
+                          if r["status"] == "ok" else None) for r in run["rows"]}
 
     result = measured(scores(a), scores(b), args.max_extra_ms)
+    result["include_client_queue"] = args.include_queue
     print(json.dumps(result, indent=2))
     return int(not result["passed"])

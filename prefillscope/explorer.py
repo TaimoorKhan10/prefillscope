@@ -149,6 +149,7 @@ footer span{max-width:850px}
  <button id="swap" title="Swap baseline and candidate" aria-label="Swap runs">⇄</button>
  <label class="pick"><span class="caption">Candidate</span><select id="test" aria-label="Candidate run"></select><span id="right"></span></label>
 </div>
+<label><input type="checkbox" id="queue"> Include client queue time in first token and total latency</label>
 <div id="metrics"></div>
 <section>
  <div class="padded">
@@ -175,7 +176,7 @@ footer span{max-width:850px}
  <button id="reset">Restore original runs</button></div>
 </details>
 <p id="issue" role="alert"></p>
-<footer><span>Percentiles use nearest rank. Timings exclude client queue delay. Missing or failed requests suppress aggregate timings for the affected run. Throughput uses reported output tokens and total wall time. A dash means unavailable. Repeat runs before drawing conclusions.</span></footer>
+<footer><span>Percentiles use nearest rank. Queue time measures dispatch delay from burst arrival. Missing or failed requests suppress aggregate timings for the affected run. Throughput uses reported output tokens and total wall time. A dash means unavailable. Repeat runs before drawing conclusions.</span></footer>
 </main>
 <script type="application/json" id="embedded">/*RUNS*/</script>
 <script>
@@ -227,10 +228,14 @@ function load(data) {
   $("issue").textContent="";
   compare();
 }
+function timing(row,key="ttft_ms") {
+  return row[key]+($("queue").checked ? row.queue_ms : 0);
+}
+$("queue").onchange=compare;
 function summarize(r,total) {
   const rows=r.rows.filter(x=>x.status==="ok");
   const failures=total-rows.length;
-  const p95=key=>failures ? null : rows.map(x=>x[key]).sort((a,b)=>a-b)[Math.ceil(rows.length*.95)-1];
+  const p95=key=>failures ? null : rows.map(x=>timing(x,key)).sort((a,b)=>a-b)[Math.ceil(rows.length*.95)-1];
   const rate=failures || rows.some(x=>x.output_tokens===null) ? null :
     rows.reduce((n,x)=>n+x.output_tokens,0)*1000/r.elapsed_ms;
   return [p95("ttft_ms"),p95("latency_ms"),rate,failures];
@@ -241,14 +246,14 @@ function compare() {
   const ids=new Set([...A.keys(),...B.keys()]);
   pairs=Array.from(ids,id=>{
     const x=A.get(id), y=B.get(id);
-    const d=x?.status==="ok" && y?.status==="ok" ? y.ttft_ms-x.ttft_ms : null;
+    const d=x?.status==="ok" && y?.status==="ok" ? timing(y)-timing(x) : null;
     return {id,x,y,d};
   });
   widest=pairs.reduce((n,r)=>Math.max(n,Math.abs(r.d || 0)),0) || 1;
   const cpu=[a,b].some(r=>r.engine.startsWith("numpy-"));
   const mixed=a.model!==b.model || a.concurrency!==b.concurrency;
   $("subtitle").textContent=fmt(ids.size)+" request IDs · "+a.max_tokens+" token limit · "+
-    (cpu?"NumPy runs use a tiny random-weight CPU decoder.":"Measured streaming results.")+
+    (cpu?"NumPy runs use a tiny random-weight CPU decoder.":a.model==="prefillscope-tiny"?"CPU streaming test · tiny untrained GGUF, not a production ranking.":"Measured streaming results.")+
     (mixed?" Model or concurrency differs. Treat this comparison as exploratory.":"");
   const caption=r=>r.concurrency+" concurrent · "+fmt(r.elapsed_ms)+" ms wall time"+
     (r.peak_gpu_mib===null?"":" · "+fmt(r.peak_gpu_mib)+" MiB peak sampled across GPUs");
@@ -271,7 +276,7 @@ function sortRows() {
   pairs.sort((a,b)=>{
     if (a.d===null || b.d===null) return (b.d===null)-(a.d===null) || a.id.localeCompare(b.id);
     if (mode==="id") return a.id.localeCompare(b.id);
-    if (mode==="slow") return b.y.ttft_ms-a.y.ttft_ms;
+    if (mode==="slow") return timing(b.y)-timing(a.y);
     return mode==="gain" ? a.d-b.d : b.d-a.d;
   });
   move(0);
@@ -290,7 +295,7 @@ function draw() {
     fmt(flagged)+" above threshold · "+fmt(failures)+" incomplete pairs"+(failures?" shown first":"");
   const visible=pairs.slice(offset,offset+pageSize);
   $("pairs").replaceChildren();
-  const cell=x=>!x?"Missing":x.status==="ok"?fmt(x.ttft_ms):"Error";
+  const cell=x=>!x?"Missing":x.status==="ok"?fmt(timing(x)):"Error";
   for (const r of visible) {
     const tr=add($("pairs"),"tr",null,r===selected?"chosen":"");
     const btn=add(add(tr,"td"),"button",r.id,"name");
@@ -312,8 +317,8 @@ function draw() {
   add(panel,"strong",selected.id);
   for (const [name,x] of [["Base",selected.x],["Test",selected.y]]) {
     const msg=!x?"missing":x.status==="error"?"failed":
-      fmt(x.queue_ms)+" ms queued · "+fmt(x.ttft_ms)+" ms to first token · "+
-      fmt(x.latency_ms)+" ms total · "+fmt(x.output_tokens)+" output tokens";
+      fmt(x.queue_ms)+" ms queued · "+fmt(timing(x))+" ms to first token · "+
+      fmt(timing(x,"latency_ms"))+" ms total · "+fmt(x.output_tokens)+" output tokens";
     add(panel,"p",name+" · "+msg);
   }
 }

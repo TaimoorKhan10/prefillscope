@@ -1,6 +1,12 @@
 # PrefillScope
 
-Catch LLM scheduling changes that improve p95 while making individual requests slower.
+Find requests that get slower after an LLM serving change, even when p95 improves.
+
+**[Explore measured Ollama and llama.cpp runs](https://prefillscope.publicmug1.chatgpt.site/)** · [Run your own benchmark](BENCHMARKS.md) · [Use the CI gate](action.yml)
+
+The live example uses one tiny, untrained model on two CPU servers. Toggle **Include client queue time** to see how waiting for a worker changes latency. You can also load two benchmark files locally.
+
+## When p95 misses a regression
 
 In the built-in simulation, 40 later requests jump ahead of one uncached search. Time to first token (TTFT) improves at p95, yet that search waits **134.78 ms longer**. PrefillScope finds the request, reduces the workload to a failing test and compares an alternative scheduling rule.
 

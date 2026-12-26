@@ -68,6 +68,22 @@ class Bench(unittest.TestCase):
         self.data["workload"] = "changed"
         self.assertEqual(gate(), 2)
 
+    def test_queue_regression(self):
+        self.data["rows"][0]["queue_ms"] += 200
+        self.out.write_text(json.dumps(self.data))
+        args = ["gate", str(self.base), str(self.out), "--max-extra-ms", "100"]
+        self.assertEqual(self.invoke(*args), 0)
+        self.assertEqual(self.invoke(*args, "--include-queue"), 1)
+
+    def test_server_examples(self):
+        a, b = [json.loads((ROOT / f"benchmarks/{name}.json").read_text())
+                for name in ("ollama", "llamacpp")]
+        self.assertEqual(a["workload"], b["workload"])
+        for run in (a, b):
+            self.assertEqual(len(run["rows"]), 12)
+            self.assertTrue(all(r["output_tokens"] == 8 for r in run["rows"]))
+        self.assertIn("prefillscope-tiny", render([a, b]))
+
     def test_bad_budget(self):
         for value in ("NaN", "-1", "inf"):
             self.assertEqual(self.invoke("gate", str(self.base), str(self.base),

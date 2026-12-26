@@ -4,6 +4,12 @@ Use an isolated Python 3.10+ environment. From the checkout, `python -m pip inst
 
 ## Capture
 
+Install from the tagged GitHub release in one command. This distribution is hosted on GitHub.
+
+```sh
+python -m pip install 'git+https://github.com/TaimoorKhan10/prefillscope.git@v0.2.0'
+```
+
 Start a **trusted local** server with a model already on disk. For Ollama set `OLLAMA_NO_CLOUD=1` on the server. Choose the command matching your runtime and substitute the actual served name for MODEL. PrefillScope never installs a model.
 
 ```sh
@@ -34,7 +40,30 @@ For GitHub Actions, check out the repository containing both run files. Use read
     baseline: baseline.json
     candidate: candidate.json
     max-extra-ms: '25'
+    include-queue: 'true'
 ```
+
+## What a real server run measures
+
+[Open the explorer](https://prefillscope.publicmug1.chatgpt.site/) · [Original CI job](https://github.com/TaimoorKhan10/prefillscope/actions/runs/52021697445) · [Generated model](tools/ollama_smoke.py)
+
+Both servers streamed eight output tokens per request for 12 identical inputs, with one warmup and one worker. One shared Ubuntu runner ran Ollama first, then llama.cpp. A generated one-layer CPU model keeps the fixture small. Its vocabulary and output projection deliberately constrain responses to printable text.
+
+| Server and raw measurements | Errors | p95 TTFT after dispatch | p95 TTFT from burst arrival |
+| --- | ---: | ---: | ---: |
+| [Ollama v0.40.26](benchmarks/ollama.json) | 0 | 3.01 ms | 38.94 ms |
+| [llama.cpp b13721](benchmarks/llamacpp.json) | 0 | 1.51 ms | 22.04 ms |
+
+At this sample size p95 is the maximum. The last requests wait behind previous ones. The two columns answer different questions about the same burst. These are transport and inference smoke tests. Model size, runtime defaults, prompt formatting, ordering, host noise and warm caches prevent a general speed comparison.
+
+```sh
+prefillscope explore benchmarks/ollama.json benchmarks/llamacpp.json --html servers.html
+prefillscope gate benchmarks/ollama.json benchmarks/llamacpp.json --include-queue --max-extra-ms 10
+```
+
+Without `--include-queue` the gate uses dispatch as the starting point. With it, waiting time is added per request **before** computing percentiles and deltas. The same switch is available in the viewer. A server-side queue cannot be separated from model processing using this measurement alone.
+
+To reproduce both website pages run `python tools/build_explorer.py dist`. The build uses only the four checked-in JSON files. It overwrites index.html and cpu.html in the target directory.
 
 ## Reading the numbers
 
@@ -56,3 +85,9 @@ python -m prefillscope explore full.json kv.json --html cpu.html
 [Full recomputation](benchmarks/numpy-full.json) and [KV reuse](benchmarks/numpy-kv.json) are single sequential runs on a shared AMD EPYC 9V74 CPU. The two-layer NumPy decoder uses random weights, seed 7 and a byte-to-ID mapping. Both compute the full prompt for the first token. Only later tokens benefit from reuse. The results measure execution of this tiny model, with no language quality or GPU performance implications.
 
 The [server workflow](.github/workflows/ollama.yml) uses a different random one-layer GGUF fixture with a constrained output head. It downloads checksum-pinned official binaries, serves the same generated file sequentially on loopback, and uploads raw JSON and an interactive report for seven days. This tests real inference and transport. Engine defaults, cache behavior and runner noise can differ. Do not rank production deployments by this fixture.
+
+## Why test both clocks?
+
+[SGLang #57332](https://github.com/sgl-project/sglang/issues/57332) describes a client concurrency cap hiding wait time. [SGLang #59442](https://github.com/sgl-project/sglang/issues/59442) describes a different problem, long prompts waiting behind cached arrivals inside a server. A [Dynamo proposal](https://github.com/ai-dynamo/dynamo/issues/16745) discusses controlled A/B measurements of serving paths.
+
+To investigate a change, hold prompts and concurrency constant, repeat the baseline against itself to estimate noise, then alternate baseline and candidate order. Inspect the same IDs under both clocks. A large difference confined to burst-relative measurements suggests examining dispatch pressure. To attribute it to a scheduler, check server-side admission timestamps as well. These reports motivate the checks. The examples do not reproduce bugs in those projects.

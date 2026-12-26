@@ -37,3 +37,16 @@ jobs:
           prefillscope explore benchmarks/numpy-full.json benchmarks/numpy-kv.json --html compare.html
           google-chrome --headless --disable-gpu --dump-dom "file://$PWD/compare.html" > compare.txt
           grep -qF 'data-ready="true"' compare.txt
+      - uses: ./
+        with:
+          baseline: benchmarks/ollama.json
+          candidate: benchmarks/llamacpp.json
+          max-extra-ms: '10'
+          include-queue: 'true'
+      - name: Exercise the public benchmark build
+        run: |
+          python tools/build_explorer.py dist
+          for page in index cpu; do
+            google-chrome --headless --disable-gpu --dump-dom "file://$PWD/dist/$page.html" > "$page.txt"
+            grep -qF 'data-ready="true"' "$page.txt"
+          done
