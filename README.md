@@ -6,7 +6,17 @@ In the built-in simulation, 40 later requests jump ahead of one uncached search.
 
 ![Simulated first-token latency across three policies](examples/burst.svg)
 
-## Reproduce it offline
+## Measure real inference
+
+[Benchmark guide](BENCHMARKS.md) · [Raw CPU results](benchmarks/) · [Security and data handling](SECURITY.md)
+
+Compare local vLLM, SGLang, llama.cpp or Ollama streams and fail CI on slow or missing responses. Try the measured CPU example offline with the standard library. The two runs use the same tiny random-weight transformer with and without KV reuse.
+
+```sh
+python -m prefillscope explore benchmarks/numpy-full.json benchmarks/numpy-kv.json --html cpu.html
+```
+
+## Reproduce the scheduling simulation offline
 
 Python 3.10+ is enough. No API keys, model weights or GPU.
 

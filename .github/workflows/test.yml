@@ -26,3 +26,14 @@ jobs:
           grep -F 'id="rid">cold-search</h3>' rendered.txt
           grep -F 'relative to FIFO.' rendered.txt
           grep -F '40 later arrivals</dd>' rendered.txt
+      - uses: ./
+        with:
+          baseline: benchmarks/numpy-full.json
+          candidate: benchmarks/numpy-kv.json
+          max-extra-ms: '10'
+      - name: Check explorer and installed CLI
+        run: |
+          prefillscope bench --engine numpy-kv --requests 2 --out single.json
+          prefillscope explore benchmarks/numpy-full.json benchmarks/numpy-kv.json --html compare.html
+          google-chrome --headless --disable-gpu --dump-dom "file://$PWD/compare.html" > compare.txt
+          grep -qF 'data-ready="true"' compare.txt
