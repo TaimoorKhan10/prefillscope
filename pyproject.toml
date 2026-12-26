@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "prefillscope"
+version = "0.1.0"
+requires-python = ">=3.10"
+description = "Find and shrink request-level first-token latency regressions"
+readme = "README.md"
+license = {text = "MIT"}
+
+[project.optional-dependencies]
+verify = ["numpy>=1.26,<3"]
+
+[project.scripts]
+prefillscope = "prefillscope.__main__:main"
+
+[tool.setuptools]
+packages = ["prefillscope"]

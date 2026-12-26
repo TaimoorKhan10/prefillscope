@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 302" font-family="system-ui,sans-serif" fill="#162c38"><rect width="980" height="302" fill="#f2f6f6" rx="12"/>
+<text x="32" y="43" font-size="26" font-weight="700">Who waits when cached prompts go first?</text>
+<text x="32" y="75" font-size="17" font-weight="500">Simulated burst   /   43 requests   /   time to first token</text>
+<text x="32" y="118" font-size="16" font-weight="650">Policy</text>
+<text x="161" y="118" font-size="16" font-weight="650">All requests · p95</text>
+<text x="442" y="118" font-size="16" font-weight="650">One request · cold-search</text>
+<text x="840" y="118" font-size="16" font-weight="650">Overtakes</text>
+<text x="32" y="164" font-size="18" font-weight="650">FIFO</text>
+<rect x="161" y="148" width="134.50" height="18" rx="3" fill="#20776f"/>
+<text x="306" y="164" font-size="17" font-weight="500">73.10 ms</text>
+<rect x="442" y="148" width="40.55" height="18" rx="3" fill="#34586d"/>
+<text x="493" y="164" font-size="17" font-weight="500">22.04 ms</text>
+<text x="868" y="164" font-size="18" font-weight="650">0</text>
+<text x="32" y="214" font-size="18" font-weight="650">Prefix</text>
+<rect x="161" y="198" width="122.93" height="18" rx="3" fill="#20776f"/>
+<text x="294" y="214" font-size="17" font-weight="500">66.81 ms</text>
+<rect x="442" y="198" width="288.55" height="18" rx="3" fill="#cb563b"/>
+<text x="741" y="214" font-size="17" font-weight="500">156.82 ms</text>
+<text x="868" y="214" font-size="18" font-weight="650">40</text>
+<text x="32" y="264" font-size="18" font-weight="650">Aging</text>
+<rect x="161" y="248" width="134.50" height="18" rx="3" fill="#20776f"/>
+<text x="306" y="264" font-size="17" font-weight="500">73.10 ms</text>
+<rect x="442" y="248" width="52.96" height="18" rx="3" fill="#34586d"/>
+<text x="505" y="264" font-size="17" font-weight="500">28.78 ms</text>
+<text x="868" y="264" font-size="18" font-weight="650">2</text>
+</svg>
