@@ -4,9 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "prefillscope"
-version = "0.2.0"
+version = "0.3.0"
 requires-python = ">=3.10"
-description = "Find and shrink request-level first-token latency regressions"
+description = "Evaluate measured inference configurations and catch first-token regressions"
 readme = "README.md"
 license = "MIT"
 

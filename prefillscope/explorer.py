@@ -1,36 +1,10 @@
 """A portable, network-free explorer for measured benchmarks."""
 import json
 
+from .schema import ROW_FIELDS, check_run
+
 
 _RUN = ("engine", "model", "concurrency", "elapsed_ms", "peak_gpu_mib", "workload", "max_tokens")
-_ROW = ("id", "ttft_ms", "latency_ms", "output_tokens", "queue_ms", "status")
-
-
-def _valid(value):
-    return type(value) in (int, float) and 0 <= value <= 2**53 - 1
-
-
-def _text(value):
-    return isinstance(value, str) and value.strip() and len(value) <= 1024
-
-
-def _check(r):
-    if (r["engine"] not in ("numpy-full", "numpy-kv", "ollama", "sglang", "vllm", "llamacpp")
-            or not _text(r["model"]) or not _text(r["workload"])
-            or not _valid(r["elapsed_ms"]) or not r["elapsed_ms"]
-            or (r["peak_gpu_mib"] is not None and not _valid(r["peak_gpu_mib"]))
-            or any(type(r[k]) is not int or not 0 < r[k] < 2**53
-                   for k in ("concurrency", "max_tokens"))):
-        raise ValueError("invalid benchmark metadata")
-    for row in r["rows"]:
-        tokens = row["output_tokens"]
-        first, last = row["ttft_ms"], row["latency_ms"]
-        if (not _text(row["id"]) or row["status"] not in ("ok", "error")
-                or not _valid(row["queue_ms"])
-                or (tokens is not None and (type(tokens) is not int or not _valid(tokens)))
-                or any(v is not None and not _valid(v) for v in (first, last))
-                or (row["status"] == "ok" and (first is None or last is None or last < first))):
-            raise ValueError("invalid benchmark row")
 
 
 def render(runs: list[dict]) -> str:
@@ -46,8 +20,8 @@ def render(runs: list[dict]) -> str:
                 raise ValueError("runs need the same workload and output limit")
             if not isinstance(run["rows"], list) or not run["rows"]:
                 raise ValueError("empty benchmark")
-            item["rows"] = [{key: row[key] for key in _ROW} for row in run["rows"]]
-            _check(item)
+            item["rows"] = [{key: row[key] for key in ROW_FIELDS} for row in run["rows"]]
+            check_run(item)
             if len({row["id"] for row in item["rows"]}) != len(item["rows"]):
                 raise ValueError("duplicate request ID")
             clean.append(item)

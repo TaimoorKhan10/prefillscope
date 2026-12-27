@@ -46,7 +46,15 @@ jobs:
       - name: Exercise the public benchmark build
         run: |
           python tools/build_explorer.py dist
-          for page in index cpu; do
+          for page in index cpu burst; do
             google-chrome --headless --disable-gpu --dump-dom "file://$PWD/dist/$page.html" > "$page.txt"
             grep -qF 'data-ready="true"' "$page.txt"
           done
+      - name: Exercise installed optimizer outside checkout
+        working-directory: ${{ runner.temp }}
+        run: |
+          prefillscope sweep --engine numpy-kv --requests 20 --levels 1 2 --repeats 3 --out trials
+          prefillscope optimize trials/*.json --html decision.html > result.json
+          python -c 'import json; r=json.load(open("result.json")); assert r["recommendation"] in r["pareto"]'
+          google-chrome --headless --disable-gpu --dump-dom "file://$PWD/decision.html" > decision.txt
+          grep -qF 'class="selected"' decision.txt

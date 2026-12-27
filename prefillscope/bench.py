@@ -16,6 +16,7 @@ from .stream import stream
 
 PORTS = {"llamacpp": 8080, "ollama": 11434, "sglang": 30000, "vllm": 8000}
 CPU = ("numpy-full", "numpy-kv")
+DEFAULT_REQUESTS = {"bench": 12, "sweep": 32}
 
 
 def synthetic(i):
@@ -71,6 +72,7 @@ def sample_gpu(enabled):
         while not stop.is_set():
             value = gpu_usage()
             if value is None:
+                samples.clear()  # A failed sampler cannot establish a memory budget.
                 break
             samples.append(value)
             stop.wait(.2)
@@ -105,14 +107,18 @@ def prompt_set(path, count):
     return prompts
 
 
-def benchmark(args):
-    cpu = args.engine in CPU
-    if not (1 <= args.requests <= 1000 and 1 <= args.concurrency <= 32 and
-            1 <= args.max_tokens <= (128 if cpu else 4096) and
-            0 <= args.warmup <= 10 and 0 < args.timeout <= 600):
-        raise ValueError("invalid workload, concurrency, warmup, token limit or timeout")
-    if args.prompts and args.requests != 12:
+def _prepare(args):
+    if not 1 <= args.requests <= 1000:
+        raise ValueError("use 1–1000 requests")
+    if args.prompts and args.requests != DEFAULT_REQUESTS[getattr(args, "mode", "bench")]:
         raise ValueError("custom prompts determine the request count")
+    cpu = args.engine in CPU
+    if not (1 <= args.max_tokens <= (128 if cpu else 4096) and
+            0 <= args.warmup <= 10 and 0 < args.timeout <= 600):
+        raise ValueError("invalid warmup, token limit or timeout")
+    variant = getattr(args, "variant", "default")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,48}", variant):
+        raise ValueError("invalid variant (use 1–48 ASCII letters, digits, dots, underscores or dashes)")
     prompts = prompt_set(args.prompts, args.requests)
     fingerprint = sha256(json.dumps(prompts, separators=(",", ":")).encode()).hexdigest()
     if cpu:
@@ -133,6 +139,19 @@ def benchmark(args):
         def runner(prompt):
             return stream(args.engine, port, model, prompt, args.max_tokens, args.timeout)
 
+    metadata = dict(schema=1, engine=args.engine, model=model, variant=variant,
+                    timeout_s=None if cpu else args.timeout, workload=fingerprint,
+                    warmup=args.warmup, max_tokens=args.max_tokens)
+    return prompts, runner, metadata
+
+
+def benchmark(args):
+    if not 1 <= args.concurrency <= 32:
+        raise ValueError("choose concurrency from 1 to 32")
+    return _measure(args, args.concurrency, *_prepare(args))
+
+
+def _measure(args, concurrency, prompts, runner, metadata):
     for i in range(args.warmup):
         runner(prompts[i % len(prompts)])
 
@@ -145,7 +164,7 @@ def benchmark(args):
             return dict(id=f"r{i:04}", status="error", queue_ms=queue, ttft_ms=None,
                         latency_ms=None, output_tokens=None)
 
-    with sample_gpu(args.gpu) as readings, ThreadPoolExecutor(args.concurrency) as pool:
+    with sample_gpu(args.gpu) as readings, ThreadPoolExecutor(concurrency) as pool:
         start = perf_counter()
         rows = list(pool.map(task, range(len(prompts))))
         elapsed = (perf_counter() - start) * 1000
@@ -153,8 +172,7 @@ def benchmark(args):
     complete = len(times) == len(rows)
     tokens = [r["output_tokens"] for r in rows]
     tps = None if None in tokens else sum(tokens) * 1000 / elapsed
-    return dict(schema=1, engine=args.engine, model=model, concurrency=args.concurrency,
-                workload=fingerprint, warmup=args.warmup, max_tokens=args.max_tokens,
+    return dict(**metadata, concurrency=concurrency,
                 elapsed_ms=elapsed, peak_gpu_mib=max(readings, default=None),
                 gpu_samples=len(readings), output_tps=tps, errors=len(rows) - len(times),
                 p95_ttft_ms=times[math.ceil(.95 * len(rows)) - 1] if complete else None,
@@ -166,20 +184,31 @@ def write_private(path, body):
         f.write(body)
 
 
-def configure(sub):
-    p = sub.add_parser("bench", help="measure local streaming or CPU inference")
+def _measurement_options(p, mode):
     p.add_argument("--engine", choices=(*CPU, *PORTS), required=True)
+    p.add_argument("--variant", default="default", help="public label for manual server settings")
     p.add_argument("--model")
     p.add_argument("--port", type=int)
     group = p.add_mutually_exclusive_group()
-    group.add_argument("--requests", type=int, default=12)
+    group.add_argument("--requests", type=int, default=DEFAULT_REQUESTS[mode],
+                       help="synthetic burst size (default %(default)s)")
     group.add_argument("--prompts", type=Path)
     p.add_argument("--max-tokens", type=int, default=16)
-    p.add_argument("--concurrency", type=int, default=1)
     p.add_argument("--warmup", type=int, default=1)
     p.add_argument("--timeout", type=float, default=60, help="server deadline per request (seconds)")
     p.add_argument("--gpu", action="store_true", help="sample Linux device memory via nvidia-smi")
+
+
+def configure(sub):
+    p = sub.add_parser("bench", help="measure local streaming or CPU inference")
+    _measurement_options(p, "bench")
+    p.add_argument("--concurrency", type=int, default=1)
     p.add_argument("--out", type=Path, required=True)
+    p = sub.add_parser("sweep", help="repeat a burst across client concurrency levels")
+    _measurement_options(p, "sweep")
+    p.add_argument("--levels", nargs="+", type=int, required=True, help="distinct levels (1–32)")
+    p.add_argument("--repeats", type=int, default=3, help="rounds per level (64 runs total maximum)")
+    p.add_argument("--out", type=Path, required=True, help="new directory for raw runs")
     p = sub.add_parser("explore", help="compare benchmark files in an offline HTML report")
     p.add_argument("runs", nargs="+", type=Path)
     p.add_argument("--html", type=Path, required=True)
@@ -197,9 +226,36 @@ def read_run(path):
     return json.loads(data)
 
 
+def sweep(args):
+    """Rotate the first level each round to distribute order effects."""
+    levels = args.levels
+    if (not 1 <= len(levels) <= 32 or len(set(levels)) != len(levels)
+            or min(levels) < 1 or max(levels) > 32):
+        raise ValueError("choose distinct concurrency levels from 1 to 32")
+    if not 1 <= args.repeats * len(levels) <= 64:
+        raise ValueError("use positive repeats and at most 64 total runs")
+    prompts, runner, metadata = _prepare(args)  # Freeze the workload before the first run.
+    if max(levels) > len(prompts):
+        raise ValueError("concurrency cannot exceed the number of prompts in a sweep")
+    args.out.mkdir(mode=0o700)
+    errors = runs = 0
+    for i in range(args.repeats):
+        shift = i % len(levels)
+        for level in levels[shift:] + levels[:shift]:
+            result = _measure(args, level, prompts, runner, metadata)
+            runs += 1
+            errors += result["errors"]
+            path = args.out / f"{runs:03}-c{level:02}.json"
+            write_private(path, json.dumps(result, allow_nan=False, indent=2) + "\n")
+    print(json.dumps(dict(runs=runs, errors=errors)))
+    return int(errors > 0)
+
+
 def execute(args):
     from .explorer import render
     from .measure import measured
+    if args.mode == "sweep":
+        return sweep(args)
     if args.mode == "bench":
         if args.out.exists() or args.out.is_symlink():
             raise ValueError("choose a new output file")

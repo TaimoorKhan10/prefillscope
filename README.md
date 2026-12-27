@@ -1,10 +1,22 @@
 # PrefillScope
 
-Find requests that get slower after an LLM serving change, even when p95 improves.
+Choose a measured concurrency level under a latency budget. Catch individual requests that get slower after a serving change.
 
 **[Explore measured Ollama and llama.cpp runs](https://prefillscope.publicmug1.chatgpt.site/)** · [Run your own benchmark](BENCHMARKS.md) · [Use the CI gate](action.yml)
 
 The live example uses one tiny, untrained model on two CPU servers. Toggle **Include client queue time** to see how waiting for a worker changes latency. You can also load two benchmark files locally.
+
+## Which concurrency meets the budget?
+
+Run this from a checkout with Python 3.10+. The [nine CPU trials](benchmarks/burst/) are included.
+
+```sh
+python -m prefillscope optimize benchmarks/burst/*.json --max-p95-ms 200 --html decision.html
+```
+
+Open `decision.html` to inspect each trial. On this tiny untrained CPU decoder, only one client met the 200 ms burst p95 budget in all three repeats. Lower the budget to 100 ms and the optimizer declines to recommend any tested setting.
+
+[Measure your own server](OPTIMIZE.md) · [Selection method and limits](OPTIMIZE.md#decision-rule)
 
 ## When p95 misses a regression
 

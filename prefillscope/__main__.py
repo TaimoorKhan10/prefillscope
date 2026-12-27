@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 import sys
 
-from . import bench
+from . import bench, optimize
 from .audit import burst, compare, delays, load_trace, reduce_trace
 from .engine import Config
 from .measure import measured, read_measurements
@@ -40,9 +40,12 @@ def main(argv=None):
         p.add_argument("--max-extra-ms", type=float, help="fail on any TTFT increase above this")
         p.add_argument("--shrink", type=Path, help="write a smaller failing JSONL trace")
     bench.configure(sub)
+    optimize.configure(sub)
     args = parser.parse_args(argv)
     try:
-        if args.mode in ("bench", "explore", "gate"):
+        if args.mode == "optimize":
+            return optimize.execute(args)
+        if args.mode in ("bench", "explore", "gate", "sweep"):
             return bench.execute(args)
         if args.mode == "verify":
             from .oracle import verify
